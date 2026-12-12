@@ -142,6 +142,7 @@ class Layout(Output):
     pages: list[list[dict[str, Any]]]
     library: list[dict[str, Any]]
     counts: dict[str, int]
+    grid: dict[str, Any] | None = None
 
 
 class Apps(Output):
@@ -765,6 +766,9 @@ async def read_layout(ctx: Context, use_last: bool = False) -> Annotated[CallToo
         **layout_view(current.layout),
         "library": [{"id": a["id"], "name": a["name"]} for a in view.get("library", [])],
         "counts": {"dock": len(view["dock"]), "pages": len(view["pages"]), "library_only": len(library)},
+        # The phone's own Home Screen grid (columns, rows, dock slots; page size in points when
+        # the phone reports it). Writes are refused unless it is 4 by 6 with a 4-slot dock.
+        "grid": (view.get("limits") or {}).get("grid"),
         "draft_id": current.id,
         "revision": 0,
     }

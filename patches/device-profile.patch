@@ -1,0 +1,302 @@
+Rejig: read the phone's own Home Screen grid and refuse writes to a grid Rejig does not
+support. Applies to ios_homescreen/state.py, device.py, snapshots.py, api.py, model.py,
+workflow.py, ui/demo.py and ui/errors.py from https://github.com/YakupEmreYerli/ios-homescreen
+at commit 97649547dbc44295e451c6bf130a87404481e10c, after Rejig's other patches (see
+patches/series). A read asks SpringBoard for getHomeScreenIconMetrics and keeps the answer as
+"icon_metrics"; describe() shows it as limits.grid ({columns, rows, dock_slots, folder
+columns and rows, page and icon size}). Apply and Restore refuse, before any backup or write,
+a phone that reports anything but 4 columns x 6 rows, 4 dock slots and 3x3 folders. A phone
+that does not answer is written as before. Also names the iPhone 17e and the iPhone 18
+family, including the iPhone Duo (iPhone19,4), whose answer was checked folded and
+unfolded on iOS 27.2.1. ios-homescreen is MIT-licensed, Copyright (c) 2026 Yakup Emre Yerli
+(full notice in THIRD_PARTY_NOTICES.md). This patch is MIT.
+
+diff --git a/ios_homescreen/api.py b/ios_homescreen/api.py
+index 9b52a24..27b051c 100644
+--- a/ios_homescreen/api.py
++++ b/ios_homescreen/api.py
+@@ -129,7 +129,16 @@ async def read_device(device: Any) -> dict[str, Any]:
+     except Exception as exc:
+         # The format 3 answer is only kept for reference; its failure is recorded.
+         raw_v3_error = str(exc)
+-    return make_read(state, apps, device=device.info, raw_v3=raw_v3, raw_v3_error=raw_v3_error)
++    reader = getattr(device, "icon_metrics", None)  # Rejig: the phone's grid, when it answers
++    metrics = await reader() if reader is not None else None
++    return make_read(
++        state,
++        apps,
++        device=device.info,
++        raw_v3=raw_v3,
++        raw_v3_error=raw_v3_error,
++        icon_metrics=metrics,
++    )
+ 
+ 
+ def load_backup(path: Path) -> dict[str, Any]:
+diff --git a/ios_homescreen/device.py b/ios_homescreen/device.py
+index 0cc4e62..64d074d 100644
+--- a/ios_homescreen/device.py
++++ b/ios_homescreen/device.py
+@@ -67,6 +67,11 @@ IPHONE_NAMES = {
+     "iPhone18,2": "iPhone 17 Pro Max",
+     "iPhone18,3": "iPhone 17",
+     "iPhone18,4": "iPhone Air",
++    "iPhone18,5": "iPhone 17e",
++    "iPhone19,2": "iPhone 18 Pro",
++    "iPhone19,3": "iPhone 18 Pro Max",
++    "iPhone19,4": "iPhone Duo",
++    "iPhone19,7": "iPhone 18 Pro Max",
+ }
+ 
+ # pymobiledevice3 calls that write the list form of the layout back, which is how the
+@@ -185,6 +190,27 @@ class Device:
+         """Format version 3, kept for reference in read snapshots only."""
+         return await self._read("3")
+ 
++    async def icon_metrics(self) -> dict[str, Any] | None:
++        """Rejig: SpringBoard's ``getHomeScreenIconMetrics`` (grid, dock and page size).
++
++        ``None`` when the phone gives no answer: callers then assume the 4x6 grid, as
++        before. On an iPhone Duo (iOS 27.2.1) the answer is the same folded and unfolded.
++        """
++        service = self._springboard_factory(self.lockdown)
++
++        async def run() -> Any:
++            await service.connect()
++            try:
++                return await service.get_homescreen_icon_metrics()
++            finally:
++                await service.close()
++
++        try:
++            found = await self._timed(run(), self.read_timeout, "Reading the Home Screen grid")
++        except Exception:
++            return None
++        return dict(found) if isinstance(found, Mapping) else None
++
+     async def installed_apps(self) -> dict[str, dict[str, Any]]:
+         """Installed apps that can sit on the home screen: ``ApplicationType`` User or System.
+ 
+diff --git a/ios_homescreen/model.py b/ios_homescreen/model.py
+index ac2ccc8..d557db3 100644
+--- a/ios_homescreen/model.py
++++ b/ios_homescreen/model.py
+@@ -21,6 +21,7 @@ from .state import (
+     cell_count,
+     fingerprint,
+     folder_pages,
++    grid_profile,
+     item_id,
+     item_kind,
+     page_usage,
+@@ -153,6 +154,7 @@ def describe(read: Mapping[str, Any]) -> dict[str, Any]:
+             "dock_items": DOCK_SLOTS,
+             "page_cells": PAGE_CELLS,
+             "widget_cells": dict(WIDGET_CELLS),
++            "grid": grid_profile(read.get("icon_metrics")),  # Rejig: the phone's own grid
+         },
+         "dock": [_view(item, apps, folder_no) for item in dock],
+         "pages": [
+diff --git a/ios_homescreen/snapshots.py b/ios_homescreen/snapshots.py
+index a053870..13ff0c1 100644
+--- a/ios_homescreen/snapshots.py
++++ b/ios_homescreen/snapshots.py
+@@ -44,8 +44,12 @@ def make_read(
+     device: Mapping[str, Any] | None = None,
+     raw_v3: Any = None,
+     raw_v3_error: str | None = None,
++    icon_metrics: Mapping[str, Any] | None = None,
+ ) -> dict[str, Any]:
+-    """A pull snapshot: the layout, the installed apps and the device it came from."""
++    """A pull snapshot: the layout, the installed apps and the device it came from.
++
++    Rejig: ``icon_metrics`` is SpringBoard's Home Screen grid answer, kept when the phone
++    gave one (see :func:`~.state.grid_profile`)."""
+     snapshot: dict[str, Any] = {
+         "format": PULL_FORMAT,
+         "version": FORMAT_VERSION,
+@@ -54,6 +58,8 @@ def make_read(
+         "state": state,
+         "apps": dict(apps),
+     }
++    if icon_metrics is not None:
++        snapshot["icon_metrics"] = dict(icon_metrics)
+     if raw_v3_error is not None:
+         snapshot["raw_state_v3_error"] = raw_v3_error
+     elif raw_v3 is not None:
+diff --git a/ios_homescreen/state.py b/ios_homescreen/state.py
+index 0c1a8b9..d1615a0 100644
+--- a/ios_homescreen/state.py
++++ b/ios_homescreen/state.py
+@@ -23,6 +23,28 @@ DOCK_SLOTS = 4
+ 
+ WIDGET_CELLS = {"small": 4, "medium": 8, "large": 16, "extraLarge": 16}
+ 
++# Rejig: the phone's own grid, from SpringBoard's getHomeScreenIconMetrics. Everything here
++# (capacities, gap pins, the editor's geometry) assumes the grid below, so a write is refused
++# when the phone reports another one.
++DEFAULT_GRID = {"columns": 4, "rows": 6, "dock_slots": 4, "folder_columns": 3, "folder_rows": 3}
++"""The only grid Rejig writes: 4 columns x 6 rows, a 4-slot dock and 3x3 folder pages."""
++
++_GRID_COUNTS = {
++    "columns": "homeScreenIconColumns",
++    "rows": "homeScreenIconRows",
++    "dock_slots": "homeScreenIconDockMaxCount",
++    "folder_columns": "homeScreenIconFolderColumns",
++    "folder_rows": "homeScreenIconFolderRows",
++    "max_pages": "homeScreenIconMaxPages",
++    "folder_max_pages": "homeScreenIconFolderMaxPages",
++}
++_GRID_SIZES = {
++    "page_width": "homeScreenWidth",
++    "page_height": "homeScreenHeight",
++    "icon_width": "homeScreenIconWidth",
++    "icon_height": "homeScreenIconHeight",
++}
++
+ PLAN_META_KEY = "_ios_homescreen"
+ PLAN_FORMAT_VERSION = 1
+ 
+@@ -169,6 +191,39 @@ def folder_pages(item: Mapping[str, Any]) -> list[list[Any]]:
+     return list(item.get("iconLists", []) or [])
+ 
+ 
++def _metric(value: Any) -> float | None:
++    if isinstance(value, bool) or not isinstance(value, int | float) or not value > 0:
++        return None
++    return float(value)
++
++
++def grid_profile(metrics: Any) -> dict[str, Any]:
++    """The Home Screen grid ``metrics`` describe, as ``{columns, rows, dock_slots, ...}``.
++
++    ``source`` is ``device`` when SpringBoard's answer gave at least the columns, rows and
++    dock size, and ``default`` (:data:`DEFAULT_GRID`) when there was no usable answer: older
++    reads and backups have none, and a phone may not answer.
++    """
++    profile: dict[str, Any] = {}
++    if isinstance(metrics, Mapping):
++        for name, key in _GRID_COUNTS.items():
++            value = _metric(metrics.get(key))
++            if value is not None and value.is_integer():
++                profile[name] = int(value)
++        for name, key in _GRID_SIZES.items():
++            value = _metric(metrics.get(key))
++            if value is not None:
++                profile[name] = value
++    if not {"columns", "rows", "dock_slots"} <= set(profile):
++        return {**DEFAULT_GRID, "source": "default"}
++    return {**DEFAULT_GRID, **profile, "source": "device"}
++
++
++def grid_supported(profile: Mapping[str, Any]) -> bool:
++    """Whether a :func:`grid_profile` is the grid Rejig can write (:data:`DEFAULT_GRID`)."""
++    return all(profile.get(key) == value for key, value in DEFAULT_GRID.items())
++
++
+ def cell_count(item: Any) -> int:
+     """Grid cells an item occupies on a 6x4 page."""
+     if not is_widget(item):
+diff --git a/ios_homescreen/ui/demo.py b/ios_homescreen/ui/demo.py
+index 1265581..1261d5a 100644
+--- a/ios_homescreen/ui/demo.py
++++ b/ios_homescreen/ui/demo.py
+@@ -229,6 +229,21 @@ def icon(identifier: str) -> bytes | None:
+     return icon_svg(glyph, palette, fg=fg)
+ 
+ 
++DEMO_ICON_METRICS = {
++    "homeScreenIconColumns": 4,
++    "homeScreenIconRows": 6,
++    "homeScreenIconDockMaxCount": 4,
++    "homeScreenIconFolderColumns": 3,
++    "homeScreenIconFolderRows": 3,
++    "homeScreenIconMaxPages": 15,
++    "homeScreenIconFolderMaxPages": 15,
++    "homeScreenWidth": 390.0,
++    "homeScreenHeight": 844.0,
++    "homeScreenIconWidth": 62.0,
++    "homeScreenIconHeight": 62.0,
++}
++
++
+ class DemoDevice:
+     """Behaves like :class:`~ios_homescreen.device.Device`, in memory."""
+ 
+@@ -259,6 +274,10 @@ class DemoDevice:
+     async def read_raw_state(self) -> Any:
+         return None
+ 
++    async def icon_metrics(self) -> dict[str, Any]:
++        """Rejig: a pretend grid answer, in the shape SpringBoard gives (4x6, as on iPhone)."""
++        return dict(DEMO_ICON_METRICS)
++
+     async def installed_apps(self) -> dict[str, dict[str, str]]:
+         await self._pause(0.5)
+         return deepcopy(self._installed)
+diff --git a/ios_homescreen/ui/errors.py b/ios_homescreen/ui/errors.py
+index 37d73b6..c5a0d91 100644
+--- a/ios_homescreen/ui/errors.py
++++ b/ios_homescreen/ui/errors.py
+@@ -117,6 +117,13 @@ _KNOWN: dict[str, tuple[str, list[str]]] = {
+         "Showcase mode does not write",
+         ["Start the editor without --showcase to change the phone."],
+     ),
++    "unsupported_grid": (
++        "Rejig can't arrange this iPhone's Home Screen yet",
++        [
++            "This iPhone uses a Home Screen grid Rejig does not support, so nothing was written.",
++            "Your layout and backups are unchanged.",
++        ],
++    ),
+     "unsafe_payload": (
+         "The layout was refused before sending",
+         ["Nothing was written. Please report this as a bug, with the details below."],
+diff --git a/ios_homescreen/workflow.py b/ios_homescreen/workflow.py
+index 721c19e..c02180b 100644
+--- a/ios_homescreen/workflow.py
++++ b/ios_homescreen/workflow.py
+@@ -14,6 +14,8 @@ from .state import (
+     PINS_KEY,
+     PLAN_META_KEY,
+     fingerprint,
++    grid_profile,
++    grid_supported,
+     pin_record,
+     reconcile_pins,
+     safe_payload,
+@@ -117,6 +119,26 @@ async def _write(device: HomeScreen, payload: dict[str, Any], seconds: float) ->
+         return True
+ 
+ 
++async def _check_grid(device: HomeScreen, timing: Timing) -> None:
++    """Rejig: refuse, before any backup or write, a phone whose grid is not the 4x6 one.
++
++    Capacities, gap pins and the editor all assume that grid. A phone that gives no grid
++    answer is written as before. Applies to Apply, Restore and the MCP companion alike.
++    """
++    reader = getattr(device, "icon_metrics", None)
++    if reader is None:
++        return
++    grid = grid_profile(await _timed(reader(), timing.read_timeout, "Reading the Home Screen grid"))
++    if grid["source"] == "device" and not grid_supported(grid):
++        raise WorkflowError(
++            f"this iPhone's Home Screen is {grid['columns']} columns by {grid['rows']} rows with "
++            f"{grid['dock_slots']} dock slots and {grid['folder_columns']}x{grid['folder_rows']} "
++            "folders; Rejig writes only 4 by 6 with 4 dock slots and 3x3 folders. Nothing was "
++            "written.",
++            code="unsupported_grid",
++        )
++
++
+ async def apply_state(
+     device: HomeScreen,
+     target: Mapping[str, Any],
+@@ -139,6 +161,7 @@ async def apply_state(
+     """
+     timing = timing or Timing()
+     events: list[Event] = []
++    await _check_grid(device, timing)
+ 
+     def emit(code: str, message: str, step: int | None = None, **data: Any) -> None:
+         level = data.pop("level", "info")

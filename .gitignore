@@ -5,3 +5,4 @@ __pycache__/
 *.pyc
 *.dmg
 .DS_Store
+duo-probe/

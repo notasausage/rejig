@@ -13,9 +13,10 @@ import math
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from ios_homescreen.state import PAGE_CELLS
+
 from .draft import DraftError, all_items
 
-PAGE_CELLS = 24
 MAX_ROWS = 1000
 
 

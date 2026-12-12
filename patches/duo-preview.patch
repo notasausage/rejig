@@ -1,0 +1,618 @@
+Rejig: draw an iPhone Duo as it looks, folded and unfolded. Applies to
+ios_homescreen/ui/static/js/layout.js, phone.js, drag.js, ui/static/app.css and ui/demo.py
+from https://github.com/YakupEmreYerli/ios-homescreen at commit
+97649547dbc44295e451c6bf130a87404481e10c, after Rejig's other patches (see patches/series).
+layout.js's geometry becomes a frame: "iphone" (as before) or the iPhone Duo's "duo-closed"
+and "duo-open", measured from screenshots of an iPhone Duo on iOS 27.2.1. Closed: a 466 x 678
+pt screen, one page, the dock as a column on the right. Open: 951 x 669 pt, Today View (not
+editable; Rejig does not read it) or a page on the left, a page on the right, the same dock
+column. Open, the phone shows two neighbours of [Today View, page 1, page 2, ...] and slides
+one at a time (Today View and page 1 when it opens, then 1 and 2, 2 and 3...); the page being
+edited is always the right-hand one, so each page change slides by one. A Duo is told
+by its model name or a wide page in the read's limits.grid (see device-profile.patch); a
+toggle under the phone switches Closed and Open, both drawn at the same height. Only the
+drawing changes: the layout, its checks and what is written are the same.
+REJIG_DEMO_DEVICE=duo makes Demo's pretend phone an iPhone Duo (Rejig's "Demo iPhone Duo"). ios-homescreen is
+MIT-licensed, Copyright (c) 2026 Yakup Emre Yerli (full notice in THIRD_PARTY_NOTICES.md).
+This patch is MIT.
+
+diff --git a/ios_homescreen/ui/demo.py b/ios_homescreen/ui/demo.py
+index 1261d5a..e886852 100644
+--- a/ios_homescreen/ui/demo.py
++++ b/ios_homescreen/ui/demo.py
+@@ -10,6 +10,7 @@ progress can be seen, and keeps the layout in memory: nothing touches a phone.
+ from __future__ import annotations
+ 
+ import asyncio
++import os
+ from collections.abc import Iterable
+ from copy import deepcopy
+ from datetime import datetime
+@@ -243,11 +244,24 @@ DEMO_ICON_METRICS = {
+     "homeScreenIconHeight": 62.0,
+ }
+ 
++# Rejig: what an iPhone Duo answered (iPhone19,4, iOS 27.2.1), folded and unfolded alike.
++DUO_ICON_METRICS = {
++    **DEMO_ICON_METRICS,
++    "homeScreenWidth": 466.0,
++    "homeScreenHeight": 678.0,
++    "homeScreenIconWidth": 60.0,
++    "homeScreenIconHeight": 60.0,
++}
++
++DEMO_DEVICE_ENV = "REJIG_DEMO_DEVICE"
++"""Set to ``duo`` to make the pretend phone an iPhone Duo (same layout, Duo grid answer)."""
++
+ 
+ class DemoDevice:
+     """Behaves like :class:`~ios_homescreen.device.Device`, in memory."""
+ 
+-    def __init__(self, *, delay: float = 0.4) -> None:
++    def __init__(self, *, delay: float = 0.4, duo: bool | None = None) -> None:
++        self.duo = os.environ.get(DEMO_DEVICE_ENV) == "duo" if duo is None else duo
+         dock, pages = split_state(home_screen())
+         self._state: list[list[Any]] = [dock, *pages]
+         self._installed = installed_apps()
+@@ -257,8 +271,8 @@ class DemoDevice:
+     @property
+     def info(self) -> dict[str, Any]:
+         return {
+-            "name": "Demo iPhone",
+-            "model": "iPhone (demo)",
++            "name": "Demo iPhone Duo" if self.duo else "Demo iPhone",
++            "model": "iPhone Duo" if self.duo else "iPhone (demo)",
+             "ios_version": "26.0",
+             "udid": "demo",
+         }
+@@ -276,7 +290,7 @@ class DemoDevice:
+ 
+     async def icon_metrics(self) -> dict[str, Any]:
+         """Rejig: a pretend grid answer, in the shape SpringBoard gives (4x6, as on iPhone)."""
+-        return dict(DEMO_ICON_METRICS)
++        return dict(DUO_ICON_METRICS if self.duo else DEMO_ICON_METRICS)
+ 
+     async def installed_apps(self) -> dict[str, dict[str, str]]:
+         await self._pause(0.5)
+diff --git a/ios_homescreen/ui/static/app.css b/ios_homescreen/ui/static/app.css
+index 1ba72fa..004f943 100644
+--- a/ios_homescreen/ui/static/app.css
++++ b/ios_homescreen/ui/static/app.css
+@@ -2354,3 +2354,93 @@ body.is-dragging .lib-row:hover {
+     display: none;
+   }
+ }
++
++/* Rejig: iPhone Duo frames (see layout.js). Sizes come from inline styles. */
++
++.phone.frame-duo-closed .island,
++.phone.frame-duo-open .island {
++  display: none;
++}
++
++.dock.is-side .dock-glass {
++  border-radius: 30px;
++}
++
++.page-peer {
++  position: absolute;
++  inset: 0;
++  pointer-events: none;
++}
++
++.page-peer .item {
++  pointer-events: none;
++}
++
++.page-peer-hit {
++  position: absolute;
++  top: 0;
++  bottom: 0;
++  border: 0;
++  padding: 0;
++  background: transparent;
++  cursor: pointer;
++  pointer-events: auto;
++  z-index: 1;
++}
++
++.page-peer-hit:hover,
++.page-peer-hit:focus-visible {
++  background: rgba(255, 255, 255, 0.06);
++  outline: none;
++}
++
++.today-view {
++  position: absolute;
++  display: flex;
++  flex-direction: column;
++  gap: 22px;
++  pointer-events: none;
++}
++
++.today-row {
++  display: flex;
++  gap: 22px;
++}
++
++.today-card {
++  flex: 1;
++  height: 158px;
++  border-radius: 22px;
++  background: rgba(255, 255, 255, 0.16);
++}
++
++.today-card.is-wide {
++  flex: none;
++}
++
++.today-note {
++  margin-top: auto;
++  text-align: center;
++  font-size: 13px;
++  line-height: 1.4;
++  color: rgba(255, 255, 255, 0.75);
++}
++
++.status-rail {
++  position: absolute;
++  z-index: 30;
++  display: flex;
++  justify-content: center;
++  color: #fff;
++  pointer-events: none;
++}
++
++.duo-toggle {
++  display: flex;
++  gap: 8px;
++}
++
++.duo-toggle .chip-btn.is-current {
++  background: var(--graphite);
++  color: #fff;
++}
+diff --git a/ios_homescreen/ui/static/js/drag.js b/ios_homescreen/ui/static/js/drag.js
+index 4521855..3cf3272 100644
+--- a/ios_homescreen/ui/static/js/drag.js
++++ b/ios_homescreen/ui/static/js/drag.js
+@@ -260,12 +260,16 @@ function overScreen(screen) {
+     });
+     return;
+   }
+-  if (py >= L.DOCK_TOP - 16) {
++  if (L.inDock(px, py)) {
+     cancelTimer("edge");
+     return dockTarget(state, px, py);
+   }
+-  if (px < 18 || px > L.SCREEN_W - 18) {
+-    const step = px < 18 ? -1 : 1;
++  // Rejig: the edges of the page being edited (on an open iPhone Duo, holding over the
++  // page beside it, or over Today View, turns to the neighbouring page).
++  const leftEdge = L.PAGE_LEFT + 18;
++  const rightEdge = L.PAGE_LEFT + L.PAGE_W - 18;
++  if (px < leftEdge || px > rightEdge) {
++    const step = px < leftEdge ? -1 : 1;
+     timer("edge", 600, () => flipTo(getState().page + step));
+   } else {
+     cancelTimer("edge");
+@@ -328,7 +332,7 @@ function dockTarget(state, px, py) {
+   if (delay === null) return;
+   const reason = blockReason(base, drag.item, c);
+   if (reason) return setTarget({ zone: "dock", c, invalid: reason });
+-  propose({ zone: "dock", c, index: L.bestDockIndex(base.dock.length, px) }, delay);
++  propose({ zone: "dock", c, index: L.bestDockIndex(base.dock.length, px, py) }, delay);
+ }
+ 
+ function folderTarget(state, gx, gy, px) {
+diff --git a/ios_homescreen/ui/static/js/layout.js b/ios_homescreen/ui/static/js/layout.js
+index 1b6655f..5ed5b4a 100644
+--- a/ios_homescreen/ui/static/js/layout.js
++++ b/ios_homescreen/ui/static/js/layout.js
+@@ -1,32 +1,135 @@
+ // Geometry of the phone screen, in logical points (an iPhone screen is 390 x 844),
+-// and how items flow into the 4 x 6 grid. Everything here is pure.
++// and how items flow into the 4 x 6 grid. Everything here is pure, apart from setFrame.
++//
++// Rejig: the geometry depends on the frame being drawn. "iphone" is every iPhone until now.
++// The iPhone Duo frames are measured from screenshots of an iPhone Duo (iOS 27.2.1, 3x):
++// closed, the outer display is 466 x 678 pt (SpringBoard's homeScreenWidth/Height) with one
++// page on the left and the dock as a column on the right; open, the inner display is
++// 951 x 669 pt showing two neighbours of [Today View, page 1, page 2, ...], and the same dock
++// column. Both use the same 4 x 6 grid: 60 pt icons, 88.2 x 98.7 pt pitch. Dock icons are
++// smaller there (about 48 pt).
+ 
+-export const SCREEN_W = 390;
+-export const SCREEN_H = 844;
+ export const COLS = 4;
+ export const ROWS = 6;
+-export const ICON = 62;
+-export const PITCH_X = 87.5;
+-export const PITCH_Y = 96;
+-export const GRID_LEFT = (SCREEN_W - ((COLS - 1) * PITCH_X + ICON)) / 2;
+-export const GRID_TOP = 78;
+-export const DOCK_TOP = 726;
+-export const DOCK_HEIGHT = 94;
+-export const DOCK_ICON_TOP = DOCK_TOP + (DOCK_HEIGHT - ICON) / 2;
+ export const DOCK_SLOTS = 4;
+ export const PAGE_CELLS = 24;
+ 
++const IPHONE = {
++  screenW: 390, screenH: 844, radius: 55, bezel: 13,
++  icon: 62, pitchX: 87.5, pitchY: 96, gridTop: 78,
++  gridLefts: [(390 - (3 * 87.5 + 62)) / 2], pageW: 390,
++  dock: { side: false, top: 726, height: 94, icon: 62 },
++  dotsTop: 690, folderTop: 236, today: false,
++};
++
++const DUO = { icon: 60, pitchX: 88.2, pitchY: 98.7, gridTop: 54.5, pageW: 400, today: false };
++const DUO_DOCK = { side: true, width: 71, top: 251, height: 263, icon: 48, pitch: 64 };
++
++export const FRAMES = {
++  iphone: IPHONE,
++  "duo-closed": {
++    ...DUO, screenW: 466, screenH: 678, radius: 40, bezel: 12, gridLefts: [25.4],
++    dock: { ...DUO_DOCK, left: 383 }, dotsTop: 650, folderTop: 170, status: { left: 383, top: 74 },
++  },
++  "duo-open": {
++    ...DUO, screenW: 951, screenH: 669, radius: 26, bezel: 12, gridLefts: [71.5, 471],
++    dock: { ...DUO_DOCK, left: 870 }, dotsTop: 638, folderTop: 170, status: { left: 870, top: 22 },
++    today: true,
++  },
++};
++
++export let FRAME = "iphone";
++export let SCREEN_W, SCREEN_H, SCREEN_RADIUS, BEZEL, ICON, PITCH_X, PITCH_Y;
++export let PAGE_LEFT, PAGE_W, GRID_LEFT, GRID_TOP, DOTS_TOP, PAGES_SHOWN;
++export let DOCK_SIDE, DOCK_TOP, DOCK_HEIGHT, DOCK_LEFT, DOCK_WIDTH, DOCK_ICON, DOCK_ICON_TOP;
++export let SLOT = 0; // which of the shown pages is being edited: 0 left, 1 right
++
+ export const FOLDER_COLS = 3;
+ export const FOLDER_ROWS = 3;
+ export const FOLDER_SLOTS = FOLDER_COLS * FOLDER_ROWS;
+ export const FOLDER_W = 304;
+ export const FOLDER_PITCH_X = 90;
+ export const FOLDER_PITCH_Y = 100;
+-export const FOLDER_PAD_X = (FOLDER_W - ((FOLDER_COLS - 1) * FOLDER_PITCH_X + ICON)) / 2;
+-export const FOLDER_PAD_Y = 26;
+-export const FOLDER_H = FOLDER_PAD_Y * 2 + (FOLDER_ROWS - 1) * FOLDER_PITCH_Y + ICON + 18;
+-export const FOLDER_LEFT = (SCREEN_W - FOLDER_W) / 2;
+-export const FOLDER_TOP = 236;
++export let FOLDER_PAD_X, FOLDER_PAD_Y, FOLDER_H, FOLDER_LEFT, FOLDER_TOP;
++
++// Rejig: the frame for a read view. A Duo is told by its model name or by its screen shape.
++export function frameFor(view, open) {
++  const grid = view?.limits?.grid;
++  const wide = grid?.page_width && grid?.page_height && grid.page_width / grid.page_height > 0.6;
++  const duo = view?.device?.model === "iPhone Duo" || wide;
++  if (!duo) return "iphone";
++  return open ? "duo-open" : "duo-closed";
++}
++
++// Rejig: when open, an iPhone Duo shows two neighbours of [Today View, page 1, page 2, ...]
++// and slides one at a time: Today View and page 1 when it opens (seen on the phone), then
++// pages 1 and 2, 2 and 3... The page being edited is the right-hand one, so every page
++// change slides the view by one, both ways, and page 1 brings Today View back.
++export function slotFor(name, page) {
++  return (FRAMES[name] || IPHONE).gridLefts.length < 2 ? 0 : 1;
++}
++
++// Rejig: the page drawn beside `page`: -1 means Today View, null none.
++export function peerOf(name, page) {
++  return (FRAMES[name] || IPHONE).gridLefts.length < 2 ? null : page - 1;
++}
++
++// Rejig: switch the geometry every function below uses. `slot` is the edited page's side.
++export function setFrame(name = "iphone", slot = 0) {
++  const f = FRAMES[name] || IPHONE;
++  FRAME = FRAMES[name] ? name : "iphone";
++  SLOT = Math.min(Math.max(slot, 0), f.gridLefts.length - 1);
++  SCREEN_W = f.screenW;
++  SCREEN_H = f.screenH;
++  SCREEN_RADIUS = f.radius;
++  BEZEL = f.bezel;
++  ICON = f.icon;
++  PITCH_X = f.pitchX;
++  PITCH_Y = f.pitchY;
++  PAGES_SHOWN = f.gridLefts.length;
++  GRID_LEFT = f.gridLefts[SLOT];
++  PAGE_W = f.pageW;
++  PAGE_LEFT = f.dock.side ? GRID_LEFT - (f.pageW - (3 * PITCH_X + ICON)) / 2 : 0;
++  GRID_TOP = f.gridTop;
++  DOTS_TOP = f.dotsTop;
++  DOCK_SIDE = f.dock.side;
++  DOCK_ICON = f.dock.icon;
++  DOCK_TOP = f.dock.top;
++  DOCK_HEIGHT = f.dock.height;
++  DOCK_LEFT = f.dock.side ? f.dock.left : 0;
++  DOCK_WIDTH = f.dock.side ? f.dock.width : f.screenW;
++  DOCK_ICON_TOP = DOCK_TOP + (DOCK_HEIGHT - ICON) / 2;
++  FOLDER_PAD_X = (FOLDER_W - ((FOLDER_COLS - 1) * FOLDER_PITCH_X + ICON)) / 2;
++  FOLDER_PAD_Y = 26;
++  FOLDER_H = FOLDER_PAD_Y * 2 + (FOLDER_ROWS - 1) * FOLDER_PITCH_Y + ICON + 18;
++  FOLDER_LEFT = PAGE_LEFT + (PAGE_W - FOLDER_W) / 2;
++  FOLDER_TOP = f.folderTop;
++}
++
++setFrame("iphone");
++
++// Rejig: how far right the other shown page is drawn from the edited one.
++export function peerOffset() {
++  const lefts = (FRAMES[FRAME] || IPHONE).gridLefts;
++  return lefts.length > 1 ? lefts[1 - SLOT] - lefts[SLOT] : 0;
++}
++
++// Rejig: where the side dock's status (time) and Today View go, or null.
++export function sideStatus() {
++  return (FRAMES[FRAME] || IPHONE).status || null;
++}
++
++export function todayBox() {
++  const f = FRAMES[FRAME] || IPHONE;
++  if (!f.today) return null;
++  const left = f.gridLefts[0];
++  return { x: left, y: f.gridTop, w: 3 * f.pitchX + f.icon, h: 5 * f.pitchY + f.icon };
++}
++
++// Rejig: whether a point on the screen is over the dock.
++export function inDock(px, py) {
++  return DOCK_SIDE ? px >= DOCK_LEFT - 12 : py >= DOCK_TOP - 16;
++}
+ 
+ const WIDGET_SPAN = { small: [2, 2], medium: [4, 2], large: [4, 4], extraLarge: [4, 4] };
+ const WIDGET_CELLS = { small: 4, medium: 8, large: 16, extraLarge: 16 };
+@@ -131,8 +234,15 @@ export function cellBox(pos) {
+   };
+ }
+ 
+-// Dock icons are centred; four fill the same columns as the grid.
++// Dock icons are centred; four fill the same columns as the grid. Rejig: a side dock
++// (iPhone Duo) stacks them top to bottom in the middle of its rail.
+ export function dockBoxes(count) {
++  if (DOCK_SIDE) {
++    const pitch = FRAMES[FRAME].dock.pitch;
++    const top = DOCK_TOP + (DOCK_HEIGHT - (count * DOCK_ICON + Math.max(0, count - 1) * (pitch - DOCK_ICON))) / 2;
++    const x = DOCK_LEFT + (DOCK_WIDTH - DOCK_ICON) / 2;
++    return Array.from({ length: count }, (_, i) => ({ x, y: top + i * pitch, w: DOCK_ICON, h: DOCK_ICON }));
++  }
+   const gap = PITCH_X - ICON;
+   const total = count * ICON + Math.max(0, count - 1) * gap;
+   const left = (SCREEN_W - total) / 2;
+@@ -198,12 +308,12 @@ export function pageLayout(items) {
+   return { items: order.map((i) => items[i]), pins };
+ }
+ 
+-export function bestDockIndex(count, x) {
++export function bestDockIndex(count, x, y = 0) {
+   const boxes = dockBoxes(count + 1);
+   let best = 0;
+   let distance = Infinity;
+   boxes.forEach((box, i) => {
+-    const d = Math.abs(box.x + box.w / 2 - x);
++    const d = DOCK_SIDE ? Math.abs(box.y + box.h / 2 - y) : Math.abs(box.x + box.w / 2 - x);
+     if (d < distance) {
+       distance = d;
+       best = i;
+diff --git a/ios_homescreen/ui/static/js/phone.js b/ios_homescreen/ui/static/js/phone.js
+index 669bb53..2713b4f 100644
+--- a/ios_homescreen/ui/static/js/phone.js
++++ b/ios_homescreen/ui/static/js/phone.js
+@@ -12,9 +12,9 @@ import { displayed } from "./preview.js";
+ import { getState, setState, useStore } from "./store.js";
+ import { Badge, Visual, widgetLabel } from "./visuals.js";
+ 
+-const BEZEL = 13;
+-const FRAME_W = L.SCREEN_W + BEZEL * 2;
+-const FRAME_H = L.SCREEN_H + BEZEL * 2;
++// Rejig: the frame (see layout.js setFrame) decides the screen's size; these follow it.
++const frameW = () => L.SCREEN_W + L.BEZEL * 2;
++const frameH = () => L.SCREEN_H + L.BEZEL * 2;
+ 
+ function openMenu(event, item) {
+   event.preventDefault();
+@@ -97,10 +97,55 @@ function PageGrid({ items, page, highlight }) {
+   </div>`;
+ }
+ 
++// Rejig: the other page an open iPhone Duo shows beside the one being edited. It is drawn
++// as on the phone but not edited here; clicking it makes it the page being edited.
++function PeerPage({ items, page }) {
++  const dx = L.peerOffset();
++  const positions = L.pack(items);
++  return html`<div class="page-peer">
++    <button
++      class="page-peer-hit"
++      style=${{ left: `${L.PAGE_LEFT + dx}px`, width: `${L.PAGE_W}px` }}
++      aria-label=${`Edit page ${page + 1}`}
++      title=${`Edit page ${page + 1}`}
++      onClick=${() => actions.goToPage(page)}
++    ></button>
++    ${items.map((item, i) => {
++      const box = L.cellBox(positions[i]);
++      const style = { transform: `translate(${box.x + dx}px, ${box.y}px)`, width: `${box.w}px`, height: `${box.h}px` };
++      const label = item.type === "widget" ? widgetLabel(item) : item.name;
++      return html`<div class=${`item item-${item.type}`} style=${style} key=${item.id}>
++        <div class="tile"><${Visual} item=${item} /><${Badge} item=${item} /></div>
++        <div class="label">${label}</div>
++      </div>`;
++    })}
++  </div>`;
++}
++
++// Rejig: where an open iPhone Duo shows Today View, left of the first page. Rejig does not
++// read or change Today View's widgets.
++function TodayView() {
++  const box = L.todayBox();
++  return html`<div
++    class="today-view"
++    style=${{ left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` }}
++    aria-hidden="true"
++  >
++    <div class="today-card is-wide"></div>
++    <div class="today-row"><div class="today-card"></div><div class="today-card"></div></div>
++    <div class="today-card is-wide"></div>
++    <div class="today-note">Today View scrolls on the phone. Rejig doesn't read or change it.</div>
++  </div>`;
++}
++
+ function Dock({ items, highlight, blocked }) {
+   const boxes = L.dockBoxes(items.length);
+-  return html`<div class=${`dock${blocked ? " is-blocked" : ""}`}>
+-    <div class="dock-glass"></div>
++  // Rejig: a side dock (iPhone Duo) is a rail on the trailing edge.
++  const glass = L.DOCK_SIDE
++    ? { left: `${L.DOCK_LEFT}px`, width: `${L.DOCK_WIDTH}px`, top: `${L.DOCK_TOP}px`, height: `${L.DOCK_HEIGHT}px`, right: "auto" }
++    : undefined;
++  return html`<div class=${`dock${blocked ? " is-blocked" : ""}${L.DOCK_SIDE ? " is-side" : ""}`}>
++    <div class="dock-glass" style=${glass}></div>
+     ${items.map(
+       (item, i) =>
+         html`<${HomeItem}
+@@ -341,28 +386,62 @@ function PageControls({ pageCount, page, draft }) {
+   </div>`;
+ }
+ 
++// Rejig: how an iPhone Duo is previewed. The layout is the same either way (iOS keeps one
++// Home Screen for both displays); only the drawing changes.
++function DuoToggle({ open }) {
++  const choose = (value) => setState({ duoOpen: value, openFolder: null, menu: null });
++  return html`<div class="duo-toggle" role="group" aria-label="iPhone Duo preview">
++    <button class=${`chip-btn${open ? "" : " is-current"}`} aria-pressed=${!open} onClick=${() => choose(false)}>
++      Closed (outer display)
++    </button>
++    <button class=${`chip-btn${open ? " is-current" : ""}`} aria-pressed=${open} onClick=${() => choose(true)}>
++      Open (inner display)
++    </button>
++  </div>`;
++}
++
+ export function Phone() {
+   const state = useStore();
+   const stage = useRef(null);
+   const [scale, setScale] = useState(0.8);
++
++  const view = state.draft ? displayed(state) : null;
++  const draft = view?.draft;
++  const realPages = draft ? draft.pages.length : 1;
++  const pageCount = Math.max(realPages, state.dragPages || 0, 1);
++  const page = Math.min(state.page, pageCount - 1);
++  // Rejig: an open iPhone Duo shows pages in pairs (1 and 2, 3 and 4...); the page being
++  // edited is the one in `slot`, the other is drawn beside it.
++  const frame = L.frameFor(state.baseline, state.duoOpen);
++  const duo = frame !== "iphone";
++  L.setFrame(frame, L.slotFor(frame, page));
++  const peer = L.peerOf(frame, page);
++  const peerItems = peer != null && peer >= 0 ? draft?.pages[peer] || [] : null;
++  const status = L.sideStatus();
++
+   useLayoutEffect(() => {
+     const element = stage.current;
+     const fit = () => {
++      // Rejig: an iPhone Duo is scaled to fit both its frames at one height, so Closed and
++      // Open fit the window and keep their height when switched; its toggle takes a row.
++      const sizes = duo
++        ? ["duo-closed", "duo-open"].map((name) => L.FRAMES[name])
++        : [{ screenW: L.SCREEN_W, screenH: L.SCREEN_H, bezel: L.BEZEL }];
++      const height = element.clientHeight - (duo ? 150 : 96);
+       const width = element.clientWidth - 24;
+-      const height = element.clientHeight - 96;
+-      setScale(Math.max(0.42, Math.min(width / (FRAME_W + 16), height / FRAME_H, 1.08)));
++      // One displayed height for every frame, as large as the narrowest-fitting one allows.
++      const shown = Math.min(
++        height,
++        ...sizes.map((f) => (width * (f.screenH + f.bezel * 2)) / (f.screenW + f.bezel * 2 + 16)),
++        ...sizes.map((f) => (f.screenH + f.bezel * 2) * 1.08),
++      );
++      setScale(Math.max(0.3, shown / frameH()));
+     };
+     fit();
+     const observer = new ResizeObserver(fit);
+     observer.observe(element);
+     return () => observer.disconnect();
+-  }, []);
+-
+-  const view = state.draft ? displayed(state) : null;
+-  const draft = view?.draft;
+-  const realPages = draft ? draft.pages.length : 1;
+-  const pageCount = Math.max(realPages, state.dragPages || 0, 1);
+-  const page = Math.min(state.page, pageCount - 1);
++  }, [frame]);
+   const items = draft?.pages[page] || [];
+   const target = state.drag?.target;
+   const dockBlocked = target?.invalid && target.c?.s === "dock";
+@@ -370,21 +449,51 @@ export function Phone() {
+   const dockIssue = (state.check.issues || []).some((i) => i.location?.section === "dock");
+ 
+   return html`<div class="stage" ref=${stage}>
+-    <div class="phone-box" style=${{ width: `${FRAME_W * scale}px`, height: `${FRAME_H * scale}px` }}>
+-      <div class="phone" style=${{ transform: `scale(${scale})` }}>
+-        <span class="side-btn side-action"></span><span class="side-btn side-up"></span>
+-        <span class="side-btn side-down"></span><span class="side-btn side-power"></span>
+-        <div class=${`screen${state.openFolder ? " has-folder" : ""}`} data-zone="screen">
++    <div class="phone-box" style=${{ width: `${frameW() * scale}px`, height: `${frameH() * scale}px` }}>
++      <div
++        class=${`phone frame-${L.FRAME}`}
++        style=${{
++          transform: `scale(${scale})`,
++          width: `${frameW()}px`,
++          height: `${frameH()}px`,
++          padding: `${L.BEZEL}px`,
++          borderRadius: `${L.SCREEN_RADIUS + L.BEZEL}px`,
++        }}
++      >
++        ${L.FRAME === "iphone"
++          ? html`<span class="side-btn side-action"></span><span class="side-btn side-up"></span>
++              <span class="side-btn side-down"></span><span class="side-btn side-power"></span>`
++          : null}
++        <div
++          class=${`screen${state.openFolder ? " has-folder" : ""}`}
++          data-zone="screen"
++          style=${{ width: `${L.SCREEN_W}px`, height: `${L.SCREEN_H}px`, borderRadius: `${L.SCREEN_RADIUS}px` }}
++        >
+           <${Wallpaper} />
+-          <div class="status-bar">
+-            <span class="clock">9:41</span>
+-            <span class="island"></span>
+-            ${statusIcons}
+-          </div>
++          ${status
++            ? html`<div class="status-rail" style=${{ left: `${status.left}px`, top: `${status.top}px`, width: `${L.DOCK_WIDTH}px` }}>
++                <span class="clock">9:41</span>
++              </div>`
++            : html`<div class="status-bar">
++                <span class="clock">9:41</span>
++                <span class="island"></span>
++                ${statusIcons}
++              </div>`}
+           ${draft
+             ? html`<div class=${`home${state.openFolder ? " is-dimmed" : ""}${pageBlocked ? " is-blocked" : ""}`}>
++                ${peer === -1 ? html`<${TodayView} />` : null}
++                ${peerItems ? html`<${PeerPage} key=${`peer-${peer}`} items=${peerItems} page=${peer} />` : null}
+                 <${PageGrid} key=${`page-${page}`} items=${items} page=${page} highlight=${view.highlight} />
+-                <div class="screen-dots">
++                <div
++                  class="screen-dots"
++                  style=${{
++                    top: `${L.DOTS_TOP}px`,
++                    // Open, the phone shows its page dots under the right-hand page.
++                    left: `${L.PAGE_LEFT + (L.PAGES_SHOWN > 1 && L.SLOT === 0 ? L.peerOffset() : 0)}px`,
++                    right: "auto",
++                    width: `${L.PAGE_W}px`,
++                  }}
++                >
+                   ${Array.from({ length: pageCount }, (_, i) => html`<span class=${i === page ? "is-current" : ""}></span>`)}
+                 </div>
+                 <${Dock} items=${draft.dock} highlight=${view.highlight} blocked=${dockBlocked || dockIssue} />
+@@ -392,10 +501,11 @@ export function Phone() {
+             : null}
+           ${draft ? html`<${FolderOverlay} draft=${draft} />` : null}
+           <${ScreenMessage} />
+-          <div class="home-bar"></div>
++          ${status ? null : html`<div class="home-bar"></div>`}
+         </div>
+       </div>
+     </div>
+     <${PageControls} pageCount=${pageCount} page=${page} draft=${draft} />
++    ${L.frameFor(state.baseline, false) !== "iphone" ? html`<${DuoToggle} open=${!!state.duoOpen} />` : null}
+   </div>`;
+ }

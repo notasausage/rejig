@@ -2,23 +2,35 @@ import Cocoa
 @preconcurrency import WebKit
 
 enum Connection: String, CaseIterable {
-    case wifi = "Wi-Fi", usb = "USB", demo = "Demo"
+    case wifi = "Wi-Fi", usb = "USB", demo = "Demo iPhone", demoDuo = "Demo iPhone Duo"
+
+    /// A picker title, including the name earlier versions saved ("Demo").
+    init?(saved: String) {
+        self.init(rawValue: saved == "Demo" ? Connection.demo.rawValue : saved)
+    }
 
     var arguments: [String] {
         switch self {
         case .wifi: return ["--wifi"]
         case .usb: return []
-        case .demo: return ["--demo"]
+        case .demo, .demoDuo: return ["--demo"]
         }
     }
 
-    /// The name the MCP companion uses: wifi, usb or demo.
+    /// The name the MCP companion uses: wifi, usb or demo (both pretend phones are demo).
     var key: String {
         switch self {
         case .wifi: return "wifi"
         case .usb: return "usb"
-        case .demo: return "demo"
+        case .demo, .demoDuo: return "demo"
         }
+    }
+
+    var isDemo: Bool { key == "demo" }
+
+    /// Engine environment: which pretend phone Demo shows (see the engine's ui/demo.py).
+    var environment: [String: String] {
+        isDemo ? ["REJIG_DEMO_DEVICE": self == .demoDuo ? "duo" : "iphone"] : [:]
     }
 }
 
@@ -72,6 +84,10 @@ if CommandLine.arguments.contains("--self-test") {
     precondition(Connection.wifi.arguments == ["--wifi"])
     precondition(Connection.demo.arguments == ["--demo"])
     precondition(Connection.usb.arguments.isEmpty)
+    precondition(Connection.demoDuo.arguments == ["--demo"] && Connection.demoDuo.key == "demo")
+    precondition(Connection.demoDuo.environment == ["REJIG_DEMO_DEVICE": "duo"])
+    precondition(Connection(saved: "Demo") == .demo && Connection(saved: "Demo iPhone Duo") == .demoDuo)
+    precondition(Connection.demo.environment == ["REJIG_DEMO_DEVICE": "iphone"] && Connection.usb.environment.isEmpty)
     precondition(connectTransport(from: URL(string: "rejig://connect?transport=demo")!) == .demo)
     precondition(connectTransport(from: URL(string: "rejig://connect?transport=wifi")!) == .wifi)
     precondition(connectTransport(from: URL(string: "rejig://connect?transport=Wi-Fi")!) == nil)
@@ -229,7 +245,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true,
                 attributes: [.posixPermissions: 0o700])
         } catch { fatalError("Cannot create app data directory: \(error)") }
-        mode = smokeTest ? .demo : Connection(rawValue: UserDefaults.standard.string(forKey: "connection") ?? "") ?? .wifi
+        mode = smokeTest ? .demo : Connection(saved: UserDefaults.standard.string(forKey: "connection") ?? "") ?? .wifi
         makeMenu()
         makeWindow()
         startEditor()
@@ -357,7 +373,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         pageURL = nil
         removeBridge()
         output = ""
-        status.stringValue = mode == .demo ? "Demo · no phone contacted" : "\(mode.rawValue) · unlock your iPhone"
+        status.stringValue = mode.isDemo ? "\(mode.rawValue) · no phone contacted" : "\(mode.rawValue) · unlock your iPhone"
         let process = Process()
         process.executableURL = python
         process.arguments = ["-u", "-m", "ios_homescreen", "editor", "--no-browser",
@@ -366,7 +382,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         process.environment = ProcessInfo.processInfo.environment.merging([
             "PYTHONUNBUFFERED": "1",
             "IOS_HOMESCREEN_CACHE_DIR": support.appendingPathComponent("cache").path,
-        ]) { _, new in new }
+        ].merging(mode.environment) { _, new in new }) { _, new in new }
         let pipe = Pipe()
         process.standardOutput = pipe
         let logURL = support.appendingPathComponent("backend.log")
@@ -434,7 +450,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     /// `rejig://connect?transport=…` from the MCP companion: switch only when nothing would
     /// be interrupted or lost; otherwise say so here and leave it (no dialog).
     func application(_ application: NSApplication, open urls: [URL]) {
-        guard let target = urls.lazy.compactMap(connectTransport(from:)).first, target != mode else { return }
+        // Either Demo counts as the demo an AI client asks for.
+        guard let target = urls.lazy.compactMap(connectTransport(from:)).first, target.key != mode.key else { return }
         if transitioning || pairing != nil || busy || dirty || editorBusy() != false {
             status.stringValue = "An AI client asked for \(target.rawValue); finish the current work first"
             return

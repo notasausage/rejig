@@ -20,10 +20,19 @@ python="$runtime_dir/.venv/bin/python3"
 # changed applies cleanly instead of meeting the previous run's patched files.
 "$python" -m pip install --no-deps --force-reinstall -r "$project_dir/requirements.txt"
 engine_dir="$("$python" -c 'import pathlib, ios_homescreen; print(pathlib.Path(ios_homescreen.__file__).parent.parent)')"
+# patches/series names every patch, in order; a patch missing from it would be skipped silently.
+series="$project_dir/patches/series"
+listed="$(grep -v -e '^#' -e '^$' "$series")"
 for engine_patch in "$project_dir"/patches/*.patch; do
-    # Patches sharing a file apply at an offset; keep no .orig copy in site-packages.
-    /usr/bin/patch --batch --forward --no-backup-if-mismatch -p1 -d "$engine_dir" < "$engine_patch"
+    if ! grep -qxF "$(basename "$engine_patch")" <<<"$listed"; then
+        echo "patches/series does not list $(basename "$engine_patch")" >&2
+        exit 1
+    fi
 done
+while IFS= read -r name; do
+    # Patches sharing a file apply at an offset; keep no .orig copy in site-packages.
+    /usr/bin/patch --batch --forward --no-backup-if-mismatch -p1 -d "$engine_dir" < "$project_dir/patches/$name"
+done <<<"$listed"
 # The MCP companion (python -m rejig_mcp) runs in the same runtime; replace any older copy.
 rm -rf "$engine_dir/rejig_mcp"
 rsync -a --exclude __pycache__ "$project_dir/rejig_mcp" "$engine_dir/"

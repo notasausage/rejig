@@ -1,0 +1,12 @@
+# The order scripts/install.sh applies the engine patches in. Later patches are made against
+# the tree the earlier ones leave, so append new patches at the end.
+device-identity.patch
+gaps-notice.patch
+mcp-companion.patch
+offloaded-apps.patch
+pinned-gaps.patch
+widget-ids.patch
+wifi-reconnect.patch
+written-pins.patch
+device-profile.patch
+duo-preview.patch

@@ -62,7 +62,8 @@ USB works too, and **Demo** mode lets you try everything on a pretend phone.
    open ~/Applications/Rejig.app
    ```
 
-4. Choose **Demo** in the top bar to try it without a phone.
+4. Choose **Demo iPhone** in the top bar to try it without a phone, or **Demo iPhone Duo**
+   for a pretend iPhone Duo.
 
 The app is built and signed ad hoc on your own Mac; it is not notarized. It needs both
 the app and the runtime folder. If a Homebrew upgrade removes Python 3.13, run
@@ -124,7 +125,7 @@ are connected or paired.
 Rejig includes an MCP server, so Claude Code, Codex or Claude Desktop can read your Home
 Screen, plan a new arrangement with you, and apply it once you approve. It talks to the
 Rejig app on this Mac (the app opens if it is not running) and never to the phone directly.
-Choose **Demo** in the app first to try it on the pretend phone.
+Choose **Demo iPhone** (or **Demo iPhone Duo**) in the app first to try it on a pretend phone.
 
 The server command is the runtime's Python with `-m rejig_mcp`. Add it to your client:
 
@@ -247,14 +248,18 @@ answer to a write, restores and recovery after a restart.
   and over USB: an MCP write and restore, approved in Rejig's window.
 - iPhone: an iPhone 15 Pro on iOS 26.7.1, over USB: MCP writes with readback, with a
   widget stack on the Home Screen.
+- iPhone: an iPhone Duo on iOS 27.2.1: an Apply and a backup Restore, each checked on both
+  the outer and inner displays. Its layout and grid read the same folded and unfolded: one
+  Home Screen, 4 columns by 6 rows, 4 dock slots. That was before the grid check below was
+  added; the grid check itself is not yet tried on a phone.
 
-That is two phones. Apple can change the private Home Screen service in any iOS release,
+That is three phones. Apple can change the private Home Screen service in any iOS release,
 so try Demo first and keep the backup Rejig makes. Intel Macs, Windows and Linux are not
 supported.
 
 ## Limits
 
-- The installer applies eight patches to the engine. `patches/wifi-reconnect.patch`: a
+- The installer applies ten patches to the engine, in the order `patches/series` lists. `patches/wifi-reconnect.patch`: a
   layout write can close the Wi-Fi tunnel, and the patch reopens it for the same phone
   only. `patches/device-identity.patch`: Restore and Apply check that the connected phone
   is the one the backup or layout came from before writing.
@@ -271,7 +276,15 @@ supported.
   small Weather widget kept its location through three applies, though iOS reads it back
   under the setting's alias without echoing the `uniqueIdentifier` field. `patches/written-pins.patch`: the editor places an app on an
   empty cell, Rejig remembers the gaps it placed for each iPhone, and every Apply, rollback
-  and Restore sends them back.
+  and Restore sends them back. `patches/device-profile.patch`: each read asks the phone for
+  its Home Screen grid, the editor and AI clients see it, and Apply and Restore write nothing
+  to a phone that reports a grid other than 4 by 6 with a 4-slot dock and 3x3 folders. A
+  phone that does not answer is written as before. It also names the iPhone Duo.
+  `patches/duo-preview.patch`: on an iPhone Duo the editor draws the phone as it looks, with
+  a Closed / Open switch under it: closed, one page with the dock as a column on the right;
+  open, two pages side by side, sliding one page at a time as on the phone (Today View and
+  page 1 first; Today View is drawn but not editable). Only the drawing changes; the layout
+  and what is written are the same.
 - The MCP server arranges the layout only. It does not uninstall apps, create widgets or
   read Screen Time; give it usage numbers yourself if you want it to sort by them.
 - Rejig moves existing widgets and stacks; it cannot create new widgets.

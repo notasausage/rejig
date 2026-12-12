@@ -18,9 +18,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from ios_homescreen.state import PAGE_CELLS  # 6 rows of 4: the only grid Rejig writes
+
 FOLDER_SLOTS = 9
 FOLDABLE = frozenset({"app", "webclip", "webapp"})
-PAGE_CELLS = 24  # 6 rows of 4
 NAME_LIMIT = 40
 
 
