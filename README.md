@@ -281,9 +281,11 @@ supported.
   to a phone that reports a grid other than 4 by 6 with a 4-slot dock and 3x3 folders. A
   phone that does not answer is written as before. It also names the iPhone Duo.
   `patches/duo-preview.patch`: on an iPhone Duo the editor draws the phone as it looks, with
-  a Closed / Open switch under it: closed, one page with the dock as a column on the right;
-  open, two pages side by side, sliding one page at a time as on the phone (Today View and
-  page 1 first; Today View is drawn but not editable). Only the drawing changes; the layout
+  an Outer Display / Inner Display switch under it: outer, one page with the dock as a column
+  on the right; inner, two pages side by side, both editable, sliding one page at a time with
+  the arrows and dots as on the phone (Today View and page 1 first; Today View is drawn but
+  not editable). While dragging, holding an item in the strips at the screen's left and right
+  edges turns the page. Page dots and open folders are placed as on the phone. Only the drawing changes; the layout
   and what is written are the same.
 - The MCP server arranges the layout only. It does not uninstall apps, create widgets or
   read Screen Time; give it usage numbers yourself if you want it to sort by them.
